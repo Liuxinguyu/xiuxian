@@ -1515,7 +1515,7 @@
 
   // 初始化游戏
   const startGame = () => {
-    storyText.value = '你的修仙之旅开始了。'
+    storyText.value = '你踏上了努力修炼成仙之路。'
     actions.value = [
       { text: '开始修炼', desc: '提升修为与境界', icon: 'cultivate', handler: () => router.push('/cultivate') },
       {
@@ -1819,7 +1819,7 @@
     const blob = new Blob([localStorage.getItem('vuex')], {
       type: 'application/json;charset=utf-8'
     })
-    const name = `我的文字修仙全靠刷-${year}${month}${day}${hours}${minutes}${seconds}-${ver.value}.json`
+    const name = `努力修炼成仙-${year}${month}${day}${hours}${minutes}${seconds}-${ver.value}.json`
     saveAs(blob, name)
   }
 

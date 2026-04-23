@@ -7,7 +7,7 @@
     <el-dialog v-model="dialogVisible" :lock-scroll="false" title="隐私政策" width="420px">
       <div class="custom-html md-stream-desktop">
         <p>
-          我们非常重视您的隐私，并致力于保护您的个人信息。鉴于我的文字修仙全靠刷是一款完全离线的单机游戏，我们特此明确声明：
+          我们非常重视您的隐私，并致力于保护您的个人信息。鉴于努力修炼成仙是一款完全离线的单机游戏，我们特此明确声明：
         </p>
         <el-collapse v-model="activeName" accordion>
           <el-collapse-item name="1">
