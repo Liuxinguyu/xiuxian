@@ -26,6 +26,7 @@ export const useMainStore = defineStore('main', {
       time: 0,
       name: '玩家',
       dark: false,
+      battleFxLevel: 'high',
       npcs: [],
       wife: {},
       pets: [],

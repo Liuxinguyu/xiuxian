@@ -11,6 +11,9 @@ import vitePluginBundleObfuscator from 'vite-plugin-bundle-obfuscator'
 
 export default defineConfig({
   base: './',
+  server: {
+    port: 7789
+  },
   build: {
     minify: 'terser',
     rollupOptions: {

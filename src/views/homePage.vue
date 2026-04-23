@@ -1,90 +1,174 @@
 <template>
   <div class="index">
     <div class="index-box">
-      <div class="story">
-        <p v-html="storyText" />
+      <div class="story story-card">
+        <div class="story-header">
+          <span class="story-title">修仙任务面板</span>
+          <span class="story-subtitle">今日目标: {{ currentGoalText }}</span>
+        </div>
+        <p class="story-main" v-html="storyText" />
+        <div class="story-tips">
+          <span class="tip-pill">推荐路线: {{ recommendRouteText }}</span>
+          <span class="tip-pill">当前状态: {{ player.health > 0 ? '可战斗' : '需疗伤' }}</span>
+        </div>
       </div>
-      <div class="attributes">
-        <div class="attribute-box">
-          <div class="tag attribute" @click="editUserName">
-            名字: {{ player.name }}
-            <el-text v-if="player.currentTitle" type="danger">[{{ player.currentTitle }}]</el-text>
-            <el-icon>
-              <EditPen />
-            </el-icon>
+
+      <div class="home-hud">
+        <div class="hero-card">
+          <div class="hero-visual">
+            <div class="hero-aura" />
+            <div class="hero-avatar">
+              <div class="hero-avatar-inner" />
+            </div>
           </div>
-          <div class="tag attribute">年纪: {{ player.age }}岁</div>
-          <div class="tag attribute" @click="isLevel = true">
-            境界: {{ levelNames(player.level) }} ({{ player.reincarnation || 0 }}转)
-            <el-icon>
-              <Warning />
-            </el-icon>
+
+          <div class="hero-main">
+            <div class="hero-header">
+              <div class="hero-name tag" @click="editUserName">
+                <span class="hero-name-text">{{ player.name }}</span>
+                <el-text v-if="player.currentTitle" type="danger" class="hero-title">[{{ player.currentTitle }}]</el-text>
+                <el-icon class="hero-edit">
+                  <EditPen />
+                </el-icon>
+              </div>
+              <div class="hero-meta">
+                <span class="meta-pill">年纪 {{ player.age }} 岁</span>
+                <span class="meta-pill" @click="isLevel = true">
+                  <span>境界</span>
+                  <span class="realm-label" :style="realmGlowStyle">{{ levelNames(player.level) }}</span>
+                  <span>({{ player.reincarnation || 0 }}转)</span>
+                  <el-icon class="meta-icon"><Warning /></el-icon>
+                </span>
+              </div>
+            </div>
+
+            <div class="hero-bars">
+              <div class="bar-card health-attribute">
+                <div class="attribute-progress-header">
+                  <span>气血</span>
+                  <span class="progress-value">
+                    {{ formatNumberToChineseUnit(animatedHealth) }} / {{ formatNumberToChineseUnit(animatedMaxHealth) }}
+                  </span>
+                </div>
+                <el-progress
+                  :percentage="animatedHealthPercent"
+                  :stroke-width="14"
+                  :show-text="false"
+                  status="success"
+                  striped
+                  striped-flow
+                  class="energy-progress health-progress"
+                />
+                <el-icon v-if="player.points > 0" class="plus-icon" @click="attributePoints('health')">
+                  <CirclePlus />
+                </el-icon>
+              </div>
+
+              <div class="bar-card cultivation-attribute" v-if="player.level < maxLv"
+                @click="
+                  gameNotifys({
+                    title: '提示',
+                    message: `您距离${levelNames(player.level + 1)}境界还需${formatNumberToChineseUnit(
+                      player.maxCultivation - player.cultivation
+                    )}点修为`
+                  })
+                "
+              >
+                <div class="attribute-progress-header">
+                  <span>修为</span>
+                  <span class="progress-value">{{ animatedCultivationPercent }}%</span>
+                </div>
+                <el-progress
+                  :percentage="animatedCultivationPercent"
+                  :stroke-width="14"
+                  :show-text="false"
+                  striped
+                  striped-flow
+                  status="warning"
+                  class="energy-progress cultivation-progress"
+                />
+                <el-icon class="meta-icon"><Warning /></el-icon>
+              </div>
+
+              <div class="bar-card cultivation-attribute" v-else>
+                <div class="attribute-progress-header">
+                  <span>修为</span>
+                  <span class="progress-value">登峰造极</span>
+                </div>
+                <el-progress :percentage="100" :stroke-width="14" :show-text="false" status="warning" class="energy-progress cultivation-progress" />
+              </div>
+            </div>
+
+            <div class="hero-kpis">
+              <div class="kpi">
+                <div class="kpi-label">总体实力</div>
+                <div class="kpi-value">{{ formatNumberToChineseUnit(animatedScore) }}</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">境界点</div>
+                <div
+                  class="kpi-value kpi-click"
+                  @click="gameNotifys({ title: '获得方式', message: '每提成一次境界可以获得3点境界点' })"
+                >
+                  {{ formatNumberToChineseUnit(player.points) }}
+                </div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">背包</div>
+                <div
+                  class="kpi-value kpi-click"
+                  @click="gameNotifys({ title: '获得方式', message: '每转生一次可以增加50容量' })"
+                >
+                  {{ player?.inventory?.length }} / {{ player.backpackCapacity }}
+                </div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">战斗演出</div>
+                <el-select v-model="player.battleFxLevel" size="small" class="fx-select">
+                  <el-option v-for="item in battleFxOptions" :key="item.value" :label="item.label" :value="item.value" />
+                </el-select>
+              </div>
+            </div>
           </div>
-          <div class="tag attribute" v-if="player.level >= maxLv">修为: 登峰造极</div>
-          <div
-            class="tag attribute"
-            v-else
-            @click="
-              gameNotifys({
-                title: '提示',
-                message: `您距离${levelNames(player.level + 1)}境界还需${formatNumberToChineseUnit(
-                  player.maxCultivation - player.cultivation
-                )}点修为`
-              })
-            "
-          >
-            修为: {{ calculatePercentageDifference(player.maxCultivation, player.cultivation) }}
-            <el-icon>
-              <Warning />
-            </el-icon>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">攻击</div>
+            <div class="stat-value">
+              {{ formatNumberToChineseUnit(player.attack) }}
+              <el-icon v-if="player.points > 0" class="plus-icon" @click="attributePoints('attack')"><CirclePlus /></el-icon>
+            </div>
           </div>
-          <div class="tag attribute">
-            气血: {{ formatNumberToChineseUnit(player.health) }} / {{ formatNumberToChineseUnit(player.maxHealth) }}
-            <el-icon v-if="player.points > 0" @click="attributePoints('health')">
-              <CirclePlus />
-            </el-icon>
+          <div class="stat-card">
+            <div class="stat-label">防御</div>
+            <div class="stat-value">
+              {{ formatNumberToChineseUnit(player.defense) }}
+              <el-icon v-if="player.points > 0" class="plus-icon" @click="attributePoints('defense')"><CirclePlus /></el-icon>
+            </div>
           </div>
-          <div class="tag attribute">
-            攻击: {{ formatNumberToChineseUnit(player.attack) }}
-            <el-icon v-if="player.points > 0" @click="attributePoints('attack')">
-              <CirclePlus />
-            </el-icon>
+          <div class="stat-card">
+            <div class="stat-label">闪避率</div>
+            <div class="stat-value">
+              {{ player.dodge > 0 ? (player.dodge * 100 > 100 ? 100 : (player.dodge * 100).toFixed(2)) : 0 }}%
+            </div>
           </div>
-          <div class="tag attribute">
-            防御: {{ formatNumberToChineseUnit(player.defense) }}
-            <el-icon v-if="player.points > 0" @click="attributePoints('defense')">
-              <CirclePlus />
-            </el-icon>
-          </div>
-          <div class="tag attribute">
-            闪避率: {{ player.dodge > 0 ? (player.dodge * 100 > 100 ? 100 : (player.dodge * 100).toFixed(2)) : 0 }}%
-          </div>
-          <div class="tag attribute">
-            暴击率:
-            {{ player.critical > 0 ? (player.critical * 100 > 100 ? 100 : (player.critical * 100).toFixed(2)) : 0 }}%
-          </div>
-          <div class="tag attribute">总体实力: {{ formatNumberToChineseUnit(player.score) }}</div>
-          <div
-            class="tag attribute"
-            @click="gameNotifys({ title: '获得方式', message: '每提成一次境界可以获得3点境界点' })"
-          >
-            境界点: {{ formatNumberToChineseUnit(player.points) }}
-            <el-icon>
-              <Warning />
-            </el-icon>
-          </div>
-          <div class="tag attribute" @click="gameNotifys({ title: '获得方式', message: '每转生一次可以增加50容量' })">
-            背包容量: {{ player?.inventory?.length }} / {{ player.backpackCapacity }}
-            <el-icon>
-              <Warning />
-            </el-icon>
+          <div class="stat-card">
+            <div class="stat-label">暴击率</div>
+            <div class="stat-value">
+              {{ player.critical > 0 ? (player.critical * 100 > 100 ? 100 : (player.critical * 100).toFixed(2)) : 0 }}%
+            </div>
           </div>
         </div>
       </div>
       <div class="equip-box">
+        <div class="equip-header">
+          <span class="equip-title">本命装备</span>
+          <span class="equip-subtitle">点击装备可查看词条与炼器信息</span>
+        </div>
         <div class="tag equip-item">
           <span class="equip">
-            <span>神兵:</span>
+            <span class="equip-label">神兵</span>
             <el-popover
               v-if="player.equipment?.weapon?.name"
               placement="bottom"
@@ -115,7 +199,7 @@
             <span v-else>无</span>
           </span>
           <span class="equip">
-            <span>护甲:</span>
+            <span class="equip-label">护甲</span>
             <el-popover
               v-if="player.equipment?.armor?.name"
               placement="bottom"
@@ -148,7 +232,7 @@
         </div>
         <div class="tag equip-item">
           <span class="equip">
-            <span>灵宝:</span>
+            <span class="equip-label">灵宝</span>
             <el-popover
               v-if="player.equipment?.accessory?.name"
               placement="bottom"
@@ -179,7 +263,7 @@
             <span else>无</span>
           </span>
           <span class="equip">
-            <span>法器:</span>
+            <span class="equip-label">法器</span>
             <el-popover
               v-if="player.equipment?.sutra?.name"
               placement="bottom"
@@ -212,14 +296,14 @@
         </div>
         <div class="tag equip-item">
           <span class="equip">
-            <span>道侣:</span>
+            <span class="equip-label">道侣</span>
             <tag class="pet" v-if="player.wife?.name" closable @close="wifeRevoke" @click="wifeItemShow = true">
               {{ player.wife?.name }}
             </tag>
             <span v-else>无</span>
           </span>
           <span class="equip">
-            <span>灵宠:</span>
+            <span class="equip-label">灵宠</span>
             <tag
               class="pet"
               v-if="player.pet?.name"
@@ -234,7 +318,11 @@
           </span>
         </div>
         <div class="tag inventory-box">
-          <el-tabs v-model="inventoryActive" :stretch="true">
+          <div class="inventory-header">
+            <span class="inventory-title">背包与商店</span>
+            <span class="inventory-subtitle">管理装备、道具、灵宠与交易</span>
+          </div>
+          <el-tabs v-model="inventoryActive" :stretch="true" class="inventory-tabs">
             <el-tab-pane label="装备" name="equipment">
               <el-dropdown trigger="click" @command="equipmentDropdown" v-if="player.inventory?.length">
                 <span class="el-dropdown-link">
@@ -256,7 +344,7 @@
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
-              <el-tabs v-model="equipmentActive">
+              <el-tabs v-model="equipmentActive" class="sub-tabs">
                 <el-tab-pane :label="i.name" :name="i.type" v-for="(i, k) in backPackItem" :key="k">
                   <div class="inventory-content">
                     <div v-if="player.inventory.length">
@@ -372,7 +460,7 @@
                   </el-icon>
                 </span>
               </div>
-              <el-tabs v-model="shopActive" :stretch="true">
+              <el-tabs v-model="shopActive" :stretch="true" class="sub-tabs">
                 <el-tab-pane :label="i.name" :name="i.type" v-for="(i, k) in player.shopData" :key="k">
                   <div class="inventory-content">
                     <template v-for="(item, index) in i.data">
@@ -393,14 +481,26 @@
           </el-tabs>
         </div>
       </div>
-      <div class="actions">
-        <div class="action" v-for="(action, index) in actions" :key="index">
-          <el-button class="item" :type="action.type ? action.type : ''" @click="action.handler">
-            {{ action.text }}
-          </el-button>
+      <div class="actions action-panel">
+        <div class="action-panel-header">
+          <span class="action-title">快捷入口</span>
+          <span class="action-subtitle">点击下方按钮开始行动</span>
         </div>
-        <div class="action">
-          <el-button class="item" @click="show = true">游戏设置</el-button>
+        <div class="action-grid">
+          <button class="action-tile" v-for="(action, index) in actions" :key="index" @click="action.handler">
+            <span class="tile-icon" :class="`tile-icon--${action.icon}`"></span>
+            <span class="tile-main">
+              <span class="tile-title">{{ action.text }}</span>
+              <span class="tile-desc">{{ action.desc }}</span>
+            </span>
+          </button>
+          <button class="action-tile action-tile--settings" @click="show = true">
+            <span class="tile-icon tile-icon--settings"></span>
+            <span class="tile-main">
+              <span class="tile-title">游戏设置</span>
+              <span class="tile-desc">画面/演出/存档等</span>
+            </span>
+          </button>
         </div>
       </div>
     </div>
@@ -1228,10 +1328,83 @@
     return Object.keys(obj).map(key => ({ name: key, num: obj[key] }))
   })
 
+  const animatedHealth = ref(0)
+  const animatedMaxHealth = ref(0)
+  const animatedScore = ref(0)
+  const animatedCultivationPercent = ref(0)
+  const activeTweens = new Map()
+  const battleFxOptions = [
+    { label: '关闭', value: 'off' },
+    { label: '低', value: 'low' },
+    { label: '高', value: 'high' }
+  ]
+  const currentGoalText = computed(() => {
+    if (player.value.health <= 0) return '先回家疗伤'
+    if (player.value.level < 10) return `提升到${levelNames(10)}后探索秘境`
+    if (player.value.level < maxLv) return '继续修炼突破境界'
+    return '挑战世界BOSS与无尽塔'
+  })
+  const recommendRouteText = computed(() => {
+    if (player.value.level < 10) return '修炼 -> 境界突破 -> 探索'
+    if (player.value.health < player.value.maxHealth * 0.4) return '先疗伤再挑战'
+    return '探索秘境 -> 无尽塔 -> 世界BOSS'
+  })
+
+  const cultivationPercent = computed(() => {
+    const maxCultivation = Number(player.value.maxCultivation || 0)
+    const cultivation = Number(player.value.cultivation || 0)
+    if (!maxCultivation) return 0
+    const percent = (cultivation / maxCultivation) * 100
+    return Math.max(0, Math.min(100, Number(percent.toFixed(2))))
+  })
+
+  const animatedHealthPercent = computed(() => {
+    const maxHealth = Number(animatedMaxHealth.value || 0)
+    if (!maxHealth) return 0
+    const percent = (Number(animatedHealth.value || 0) / maxHealth) * 100
+    return Math.max(0, Math.min(100, Number(percent.toFixed(2))))
+  })
+
+  const realmGlowStyle = computed(() => {
+    const level = Number(player.value.level || 0)
+    const hue = Math.min(275, 188 + Math.floor(level * 1.8))
+    return {
+      color: `hsl(${hue}, 74%, 68%)`,
+      textShadow: `0 0 8px hsla(${hue}, 85%, 70%, 0.65), 0 0 16px hsla(${hue}, 85%, 70%, 0.3)`
+    }
+  })
+
+  const tweenNumber = (key, fromValue, toValue, setter, duration = 520) => {
+    const oldRaf = activeTweens.get(key)
+    if (oldRaf) cancelAnimationFrame(oldRaf)
+    const start = performance.now()
+    const from = Number.isFinite(fromValue) ? fromValue : 0
+    const to = Number.isFinite(toValue) ? toValue : 0
+    const frame = now => {
+      const elapsed = now - start
+      const progress = Math.min(1, elapsed / duration)
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setter(from + (to - from) * eased)
+      if (progress < 1) {
+        const rafId = requestAnimationFrame(frame)
+        activeTweens.set(key, rafId)
+      } else {
+        activeTweens.delete(key)
+      }
+    }
+    const rafId = requestAnimationFrame(frame)
+    activeTweens.set(key, rafId)
+  }
+
   onMounted(() => {
     achievementAll.value = achievement.all()
     illustrationsItems.value = equipAll.drawPrize(maxLv)
     startGame()
+    animatedHealth.value = Number(player.value.health || 0)
+    animatedMaxHealth.value = Number(player.value.maxHealth || 0)
+    animatedScore.value = Number(player.value.score || 0)
+    animatedCultivationPercent.value = Number(cultivationPercent.value || 0)
+    if (!player.value.battleFxLevel) player.value.battleFxLevel = 'high'
   })
 
   // 监听背包标签页切换
@@ -1279,6 +1452,42 @@
   )
 
   watch(
+    () => player.value.health,
+    (newVal, oldVal = 0) => {
+      tweenNumber('health', Number(oldVal || 0), Number(newVal || 0), value => {
+        animatedHealth.value = Math.floor(value)
+      })
+    }
+  )
+
+  watch(
+    () => player.value.maxHealth,
+    (newVal, oldVal = 0) => {
+      tweenNumber('maxHealth', Number(oldVal || 0), Number(newVal || 0), value => {
+        animatedMaxHealth.value = Math.floor(value)
+      })
+    }
+  )
+
+  watch(
+    () => player.value.score,
+    (newVal, oldVal = 0) => {
+      tweenNumber('score', Number(oldVal || 0), Number(newVal || 0), value => {
+        animatedScore.value = Math.floor(value)
+      })
+    }
+  )
+
+  watch(
+    () => cultivationPercent.value,
+    (newVal, oldVal = 0) => {
+      tweenNumber('cultivationPercent', Number(oldVal || 0), Number(newVal || 0), value => {
+        animatedCultivationPercent.value = Number(value.toFixed(2))
+      })
+    }
+  )
+
+  watch(
     () => player.value.critical,
     val => {
       if (isNaN(val) || val < 0) {
@@ -1308,9 +1517,11 @@
   const startGame = () => {
     storyText.value = '你的修仙之旅开始了。'
     actions.value = [
-      { text: '开始修炼', handler: () => router.push('/cultivate') },
+      { text: '开始修炼', desc: '提升修为与境界', icon: 'cultivate', handler: () => router.push('/cultivate') },
       {
         text: '探索秘境',
+        desc: '遭遇怪物与宝箱',
+        icon: 'map',
         handler: () => {
           if (!player.value.isNewbie) {
             gameNotifys({ title: '提示', message: `新手礼包未领取` })
@@ -1328,13 +1539,15 @@
       },
       {
         text: '图鉴与成就',
+        desc: '收集与称号加成',
+        icon: 'book',
         handler: () => {
           equipAllShow.value = true
         }
       },
-      { text: '挑战无尽塔', handler: () => router.push('/endlesstower') },
-      { text: '世界BOSS', handler: () => router.push('/boss') },
-      { text: '休闲娱乐', handler: () => router.push('/game') }
+      { text: '挑战无尽塔', desc: '爬塔刷奖励', icon: 'tower', handler: () => router.push('/endlesstower') },
+      { text: '世界BOSS', desc: '掉落神装与鸿蒙石', icon: 'boss', handler: () => router.push('/boss') },
+      { text: '休闲娱乐', desc: '小游戏与收益', icon: 'game', handler: () => router.push('/game') }
     ]
     // 初始化玩家当前气血
     player.value.health = player.value.maxHealth
@@ -2583,12 +2796,604 @@
 <style scoped>
   .index-box {
     margin-top: 15px;
+    position: relative;
+    isolation: isolate;
+  }
+
+  .index-box::before,
+  .index-box::after {
+    content: '';
+    position: absolute;
+    inset: -4% -6%;
+    pointer-events: none;
+    z-index: -1;
+    border-radius: 20px;
+  }
+
+  .index-box::before {
+    background:
+      radial-gradient(circle at 14% 24%, rgba(138, 171, 156, 0.2), transparent 50%),
+      radial-gradient(circle at 82% 60%, rgba(120, 142, 186, 0.18), transparent 46%),
+      radial-gradient(circle at 52% 88%, rgba(255, 255, 255, 0.14), transparent 52%);
+    filter: blur(2px);
+    animation: homeMistFloat 18s ease-in-out infinite alternate;
+  }
+
+  .index-box::after {
+    inset: -8% -10%;
+    background:
+      radial-gradient(circle at 25% 80%, rgba(132, 163, 147, 0.14), transparent 44%),
+      radial-gradient(circle at 76% 26%, rgba(145, 128, 176, 0.14), transparent 42%);
+    filter: blur(8px);
+    opacity: 0.8;
+    animation: homeMistFloatSlow 28s ease-in-out infinite alternate;
+  }
+
+  .story-card {
+    border-radius: 12px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+  }
+
+  .story-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .story-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+  }
+
+  .story-subtitle {
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .story-main {
+    margin: 8px 0 6px;
+    line-height: 1.6;
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+  }
+
+  .story-tips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .tip-pill {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    color: var(--el-color-info);
+  }
+
+  .home-hud {
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: 1fr 260px;
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  .hero-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    gap: 12px;
+    border-radius: 14px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 62%, transparent);
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-border-color) 32%, transparent), 0 10px 26px rgba(0, 0, 0, 0.08);
+  }
+
+  .hero-card::before {
+    content: '';
+    position: absolute;
+    inset: -30% -20%;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 30%, rgba(103, 145, 126, 0.14), transparent 52%),
+      radial-gradient(circle at 80% 66%, rgba(117, 136, 183, 0.12), transparent 48%);
+    z-index: 0;
+  }
+
+  .hero-visual {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+  }
+
+  .hero-aura {
+    position: absolute;
+    width: 172px;
+    height: 172px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(209, 230, 221, 0.55), rgba(209, 230, 221, 0) 62%);
+    filter: blur(1px);
+    opacity: 0.9;
+    animation: auraPulse 2.8s ease-in-out infinite;
+  }
+
+  .hero-avatar {
+    width: 132px;
+    height: 132px;
+    border-radius: 18px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.15));
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.14);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .hero-avatar-inner {
+    position: absolute;
+    inset: -10%;
+    background:
+      radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.85), transparent 55%),
+      radial-gradient(circle at 70% 60%, rgba(161, 193, 175, 0.55), transparent 50%),
+      radial-gradient(circle at 50% 90%, rgba(122, 140, 184, 0.36), transparent 54%);
+    filter: blur(0.2px);
+    animation: avatarFloat 5.4s ease-in-out infinite;
+  }
+
+  .hero-main {
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .hero-header {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .hero-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .hero-name-text {
+    font-weight: 700;
+    letter-spacing: 0.4px;
+  }
+
+  .hero-edit {
+    margin-left: auto;
+    opacity: 0.7;
+  }
+
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    font-size: 12px;
+    cursor: default;
+  }
+
+  .meta-pill:nth-child(2) {
+    cursor: pointer;
+  }
+
+  .meta-icon {
+    opacity: 0.75;
   }
 
   .attribute {
     width: calc(50% - 8px);
     margin: 4px;
     overflow: auto hidden;
+  }
+
+  .realm-pill {
+    align-items: center;
+    gap: 4px;
+  }
+
+  .realm-label {
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    animation: realmPulse 2.8s ease-in-out infinite;
+  }
+
+  .cultivation-attribute,
+  .health-attribute {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    line-height: normal;
+    padding: 8px 10px;
+  }
+
+  .attribute-progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+  }
+
+  .fx-setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .fx-select {
+    width: 104px;
+  }
+
+  .progress-value {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .energy-progress :deep(.el-progress-bar__outer) {
+    background: rgba(255, 255, 255, 0.36);
+    overflow: hidden;
+  }
+
+  .energy-progress :deep(.el-progress-bar__inner) {
+    position: relative;
+    transition: width 0.5s ease;
+  }
+
+  .energy-progress :deep(.el-progress-bar__inner)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(120deg, transparent 15%, rgba(255, 255, 255, 0.55) 45%, transparent 75%);
+    transform: translateX(-100%);
+    animation: energyFlow 2.2s linear infinite;
+  }
+
+  .cultivation-progress :deep(.el-progress-bar__inner) {
+    background: linear-gradient(90deg, #8f6a2f, #d3aa62 52%, #f2d49b);
+  }
+
+  .health-progress :deep(.el-progress-bar__inner) {
+    background: linear-gradient(90deg, #3f8d62, #64c387 52%, #9ee7b5);
+  }
+
+  .hero-bars {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .bar-card {
+    position: relative;
+    padding: 10px 10px 8px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    overflow: visible;
+  }
+
+  .bar-card .plus-icon {
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    cursor: pointer;
+    z-index: 3;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--el-fill-color-light) 85%, transparent);
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 62%, transparent);
+  }
+
+  .bar-card .attribute-progress-header {
+    padding-right: 28px;
+  }
+
+  .hero-kpis {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .kpi {
+    border-radius: 12px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+  }
+
+  .kpi-label {
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .kpi-value {
+    margin-top: 6px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-click {
+    cursor: pointer;
+  }
+
+  .fx-select {
+    margin-top: 6px;
+    width: 100%;
+  }
+
+  .stats-grid {
+    border-radius: 14px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-border-color) 32%, transparent), 0 10px 26px rgba(0, 0, 0, 0.08);
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .stat-card {
+    border-radius: 12px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+  }
+
+  .stat-label {
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .stat-value {
+    margin-top: 6px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-value .plus-icon {
+    cursor: pointer;
+  }
+
+  .action-panel {
+    margin-top: 12px;
+    border-radius: 14px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-border-color) 32%, transparent), 0 10px 26px rgba(0, 0, 0, 0.08);
+  }
+
+  .action-panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin: 2px 4px 8px;
+  }
+
+  .action-title {
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .action-subtitle {
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .action-panel .item {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--el-fill-color-light) 92%, #fff 8%),
+      color-mix(in srgb, var(--el-fill-color) 94%, #fff 6%)
+    );
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .action-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .action-tile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 14px;
+    cursor: pointer;
+    text-align: left;
+    user-select: none;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+  }
+
+  .action-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.12);
+    filter: brightness(1.03);
+  }
+
+  .tile-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .tile-title {
+    font-weight: 800;
+    letter-spacing: 0.4px;
+  }
+
+  .tile-desc {
+    font-size: 12px;
+    color: var(--el-color-info);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tile-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 62%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .tile-icon::before {
+    content: '';
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: currentColor;
+    opacity: 0.9;
+    transform: rotate(45deg);
+  }
+
+  .tile-icon--cultivate {
+    color: #3f8d62;
+  }
+  .tile-icon--map {
+    color: #6c82d6;
+  }
+  .tile-icon--book {
+    color: #a96bd6;
+  }
+  .tile-icon--tower {
+    color: #5e9fb1;
+  }
+  .tile-icon--boss {
+    color: #d56b6b;
+  }
+  .tile-icon--game {
+    color: #d69b4a;
+  }
+  .tile-icon--settings {
+    color: #7a7f89;
+  }
+
+  @media only screen and (max-width: 768px) {
+    .action-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @keyframes energyFlow {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(120%);
+    }
+  }
+
+  @keyframes realmPulse {
+    0%,
+    100% {
+      filter: brightness(1);
+    }
+    50% {
+      filter: brightness(1.16);
+    }
+  }
+
+  @keyframes auraPulse {
+    0%,
+    100% {
+      transform: scale(0.98);
+      opacity: 0.75;
+    }
+    50% {
+      transform: scale(1.04);
+      opacity: 0.95;
+    }
+  }
+
+  @keyframes avatarFloat {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -6px, 0);
+    }
+  }
+
+  @keyframes homeMistFloat {
+    0% {
+      transform: translate3d(-1.5%, -1%, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(1.2%, 1.6%, 0) scale(1.03);
+    }
+    100% {
+      transform: translate3d(2%, -1.4%, 0) scale(1.05);
+    }
+  }
+
+  @keyframes homeMistFloatSlow {
+    0% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(-1.5%, 1.2%, 0) scale(1.04);
+    }
+    100% {
+      transform: translate3d(1%, -1.5%, 0) scale(1.06);
+    }
   }
 
   .attribute-box {
@@ -2601,20 +3406,71 @@
   }
 
   .equip-box {
-    padding: 0 3px;
-    margin-top: 4px;
+    padding: 10px;
+    margin-top: 10px;
     display: flex;
     flex-direction: column;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-border-color) 32%, transparent), 0 10px 26px rgba(0, 0, 0, 0.08);
+  }
+
+  .equip-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin: 2px 4px 10px;
+  }
+
+  .equip-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+
+  .equip-subtitle {
+    font-size: 12px;
+    color: var(--el-color-info);
   }
 
   .equip-item {
-    margin-bottom: 8px;
-    height: 40px;
-    line-height: 38px;
+    margin-bottom: 10px;
+    min-height: 44px;
+    line-height: 40px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .equip-item:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
   }
 
   .equip {
     margin-left: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 42%;
+  }
+
+  .equip-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 46px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--el-color-info-dark-2);
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
   }
 
   .inventory-box {
@@ -2622,16 +3478,82 @@
     min-height: 40px;
     line-height: 38px;
     height: auto;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    padding: 10px;
+  }
+
+  .inventory-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+    line-height: 1.4;
+  }
+
+  .inventory-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+  }
+
+  .inventory-subtitle {
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .inventory-tabs :deep(.el-tabs__header),
+  .sub-tabs :deep(.el-tabs__header) {
+    margin-bottom: 10px;
+  }
+
+  .inventory-tabs :deep(.el-tabs__item),
+  .sub-tabs :deep(.el-tabs__item) {
+    border-radius: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .inventory-tabs :deep(.el-tabs__item.is-active),
+  .sub-tabs :deep(.el-tabs__item.is-active) {
+    background: color-mix(in srgb, var(--el-fill-color-light) 82%, transparent);
+  }
+
+  .inventory-tabs :deep(.el-tabs__active-bar),
+  .sub-tabs :deep(.el-tabs__active-bar) {
+    height: 3px;
+    border-radius: 999px;
+  }
+
+  .el-dropdown-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 62%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
   }
 
   .inventory-content {
     margin-bottom: 15px;
     height: 120px;
     overflow: auto;
+    border-radius: 10px;
+    padding: 8px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 60%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 80%, transparent);
   }
 
   .inventory-item {
     margin: 4px;
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .inventory-item:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
   }
 
   .dialog-footer {
@@ -2794,6 +3716,43 @@
 
     .equip-box {
       padding: 0 5px;
+    }
+
+    .equip-header {
+      margin-bottom: 8px;
+      gap: 4px;
+    }
+
+    .equip-item {
+      line-height: 1.6;
+      padding: 8px 6px;
+      height: auto;
+      min-height: 0;
+    }
+
+    .equip {
+      margin-left: 6px;
+      min-width: calc(50% - 8px);
+    }
+
+    .inventory-box {
+      padding: 8px;
+    }
+
+    .inventory-header {
+      gap: 4px;
+    }
+
+    .home-hud {
+      grid-template-columns: 1fr;
+    }
+
+    .hero-card {
+      grid-template-columns: 140px 1fr;
+    }
+
+    .hero-bars {
+      grid-template-columns: 1fr;
     }
 
     .inventory-button {

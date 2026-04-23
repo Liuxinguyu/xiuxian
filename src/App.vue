@@ -1,5 +1,13 @@
 <template>
-  <div class="game-container-wrapper" draggable="true">
+  <div class="game-container-wrapper ink-theme" draggable="true">
+    <svg class="ink-filter-defs" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="ink-bleed" x="-15%" y="-15%" width="130%" height="130%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="8" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.6" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
     <div :class="['game-container', { dark: player.dark }]">
       <router-view v-slot="{ Component }">
         <keep-alive v-if="route.meta.keepAlive">
@@ -90,13 +98,44 @@
     min-height: 740px;
     margin: 0 auto;
     padding: 20px;
-    background-color: rgba(255, 255, 255, 0.5);
+    background-color: color-mix(in srgb, var(--ink-paper) 70%, transparent);
     text-align: center;
     position: relative;
+    overflow: hidden;
+    z-index: 0;
+    border: 1px solid color-mix(in srgb, var(--ink-border) 62%, transparent);
+    box-shadow: 0 18px 40px color-mix(in srgb, var(--ink-shadow) 24%, transparent);
+    backdrop-filter: blur(1px);
+  }
+
+  .game-container::before {
+    content: '';
+    position: absolute;
+    inset: -24%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 20% 18%, rgba(164, 185, 171, 0.28), transparent 54%),
+      radial-gradient(circle at 76% 68%, rgba(127, 149, 143, 0.2), transparent 52%),
+      radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.3), transparent 62%);
+    mix-blend-mode: multiply;
+    opacity: 0.78;
+    animation: cloudDrift 24s ease-in-out infinite alternate;
   }
 
   .game-container.dark {
-    background-color: #141414;
+    background-color: color-mix(in srgb, var(--ink-paper-dark) 86%, transparent);
+    border-color: color-mix(in srgb, var(--ink-border-dark) 70%, transparent);
+    box-shadow: 0 20px 44px color-mix(in srgb, #000 58%, transparent);
+  }
+
+  .game-container.dark::before {
+    background:
+      radial-gradient(circle at 24% 24%, rgba(98, 120, 129, 0.35), transparent 54%),
+      radial-gradient(circle at 70% 62%, rgba(66, 85, 95, 0.26), transparent 52%),
+      radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.07), transparent 62%);
+    mix-blend-mode: screen;
+    opacity: 0.62;
   }
 
   @media only screen and (min-width: 800px) {
@@ -129,6 +168,25 @@
     background: url(@/assets/wm_bg_2.png) top;
   }
 
+  .ink-filter-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+
+  @keyframes cloudDrift {
+    0% {
+      transform: translate3d(-2.5%, -1.5%, 0) scale(1.03);
+    }
+    50% {
+      transform: translate3d(1.5%, 2.5%, 0) scale(1.07);
+    }
+    100% {
+      transform: translate3d(2.8%, -2.2%, 0) scale(1.05);
+    }
+  }
+
   .el-icon svg {
     height: 1em;
     width: 1em;
@@ -158,8 +216,13 @@
   }
 
   html {
-    background: #fff;
+    background: #f4f1de;
     overflow: auto;
+    --ink-paper: #f4f1de;
+    --ink-paper-dark: #1a1a1a;
+    --ink-border: #72806f;
+    --ink-border-dark: #4f5960;
+    --ink-shadow: #2f2a24;
     --el-color-pink-light: #f48fb1;
     --el-color-pink-light-8: #f8bbd0;
     --el-color-pink-light-9: #fce4ec;
@@ -170,7 +233,7 @@
 
   html.dark {
     color-scheme: dark;
-    background: #141414;
+    background: #1a1a1a;
     --el-color-pink-light-8: #5a3c47;
     --el-color-pink-light-9: #3c2a2e;
     --el-color-purple-light-8: #473b5a;
@@ -294,6 +357,46 @@
     box-sizing: border-box;
     white-space: nowrap;
     display: inline-block;
+  }
+
+  .ink-border,
+  .ink-theme :is(.el-button, .tag, .el-tag) {
+    border-radius: 8px !important;
+    border-width: 1px !important;
+    border-style: solid !important;
+    border-color: color-mix(in srgb, var(--ink-border) 72%, #000 10%) !important;
+    filter: url(#ink-bleed);
+    mix-blend-mode: multiply;
+    background-image: linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--ink-paper) 94%, #fff 6%) 0%,
+      color-mix(in srgb, var(--ink-paper) 82%, #e6dfc1 18%) 50%,
+      color-mix(in srgb, var(--ink-paper) 90%, #fff 10%) 100%
+    );
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--ink-border) 24%, transparent),
+      0 2px 8px color-mix(in srgb, var(--ink-shadow) 14%, transparent);
+    transition:
+      transform 0.22s ease,
+      box-shadow 0.22s ease,
+      border-color 0.22s ease;
+  }
+
+  html.dark .ink-theme :is(.el-button, .tag, .el-tag),
+  html.dark .ink-border {
+    border-color: color-mix(in srgb, var(--ink-border-dark) 72%, #d6d0bf 8%) !important;
+    background-image: linear-gradient(115deg, #272727 0%, #202020 50%, #292929 100%);
+    box-shadow:
+      inset 0 0 0 1px rgba(120, 138, 145, 0.2),
+      0 4px 12px rgba(0, 0, 0, 0.38);
+  }
+
+  .ink-theme :is(.el-button, .tag, .el-tag):hover,
+  .ink-border:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--ink-border) 35%, transparent),
+      0 6px 14px color-mix(in srgb, var(--ink-shadow) 18%, transparent);
   }
 
   .el-icon {

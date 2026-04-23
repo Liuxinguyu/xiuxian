@@ -3,12 +3,55 @@
     <div class="cultivate" v-if="monster.name">
       你遇到了
       <span class="el-tag el-tag--danger" @click="openMonsterInfo" v-text="monster.name" />
+      <div class="battle-stage" :class="{ 'screen-shake': isScreenShaking }">
+        <div class="combat-card player-side" :class="playerCardFx">
+          <div class="card-name">{{ player.name || '道友' }}</div>
+          <el-progress :percentage="playerHealthPercent" :stroke-width="14" :show-text="false" status="success" />
+          <div class="card-hp">
+            {{ formatNumberToChineseUnit(Math.max(0, player.health)) }} /
+            {{ formatNumberToChineseUnit(Math.max(1, player.maxHealth || 1)) }}
+          </div>
+        </div>
+        <div class="battle-center">
+          <div class="vs">VS</div>
+          <div class="battle-tip">{{ battleTip }}</div>
+        </div>
+        <div class="combat-card monster-side" :class="monsterCardFx">
+          <div class="card-head">
+            <div class="monster-portrait" :style="monsterPortraitStyle" aria-hidden="true" />
+            <div class="card-name">{{ monster.name }}</div>
+          </div>
+          <div class="monster-body-wrap">
+            <div class="monster-body" :class="`monster-body--${monsterArchetype}`" :style="monsterPortraitStyle" aria-hidden="true">
+              <span class="monster-core"></span>
+              <span class="monster-limb limb-a"></span>
+              <span class="monster-limb limb-b"></span>
+              <span class="monster-limb limb-c"></span>
+            </div>
+          </div>
+          <el-progress :percentage="monsterHealthPercent" :stroke-width="14" :show-text="false" status="exception" />
+          <div class="card-hp">
+            {{ formatNumberToChineseUnit(Math.max(0, monster.health)) }} /
+            {{ formatNumberToChineseUnit(Math.max(1, monster.maxHealth || 1)) }}
+          </div>
+        </div>
+        <transition-group name="damage-float" tag="div" class="damage-layer">
+          <span
+            v-for="item in damagePopups"
+            :key="item.id"
+            class="damage-popup"
+            :class="[item.side, { critical: item.critical, dodge: item.dodge }]"
+          >
+            {{ item.text }}
+          </span>
+        </transition-group>
+      </div>
       <div class="storyText">
         <div class="storyText-box">
           <el-scrollbar ref="scrollbar" always>
             <p class="fighting" v-if="isFighting" v-text="`${guashaRounds}回合 / 10回合`" />
             <p
-              v-for="(item, index) in texts"
+              v-for="(item, index) in filteredTexts"
               :key="index"
               v-html="item"
               @click="openEquipmentInfo(openEquipItemInfo)"
@@ -48,6 +91,30 @@
           </el-button>
         </div>
       </div>
+      <div class="combat-controls">
+        <div class="control-item">
+          <span>战斗速度</span>
+          <el-segmented v-model="fightSpeed" :options="speedOptions" size="small" />
+        </div>
+        <div class="control-item">
+          <span>日志显示</span>
+          <el-segmented v-model="logFilter" :options="logFilterOptions" size="small" />
+        </div>
+        <div class="control-item">
+          <el-button size="small" @click="togglePause" :disabled="!isFighting">
+            {{ isPaused ? '继续战斗' : '暂停战斗' }}
+          </el-button>
+        </div>
+        <div class="control-item">
+          <el-button size="small" @click="quickSettleRound" :disabled="isEnd || player.health <= 0">快速结算1回合</el-button>
+        </div>
+      </div>
+      <div class="combat-hud">
+        <span>回合: {{ guashaRounds }}/10</span>
+        <span>血量: {{ playerHealthPercent.toFixed(0) }}%</span>
+        <span>敌方: {{ monsterHealthPercent.toFixed(0) }}%</span>
+        <span>演出: {{ battleFxLevel }}</span>
+      </div>
     </div>
     <div class="cultivate error" v-else>
       <el-result icon="error" title="缺少对战信息" sub-title="请返回地图重新探索">
@@ -61,7 +128,7 @@
 
 <script setup>
   import { useRouter } from 'vue-router'
-  import { ref, onMounted, onUnmounted } from 'vue'
+  import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
   // 装备
   import equip from '@/plugins/equip'
   import { useMainStore } from '@/plugins/store'
@@ -102,6 +169,71 @@
   const isCaptureFailed = ref(false)
   const openEquipItemInfo = ref({})
   const scrollbar = ref(null)
+  const fightSpeed = ref('x1')
+  const speedOptions = [
+    { label: 'x1', value: 'x1' },
+    { label: 'x2', value: 'x2' },
+    { label: 'x4', value: 'x4' }
+  ]
+  const isPaused = ref(false)
+  const logFilter = ref('all')
+  const logFilterOptions = [
+    { label: '全部', value: 'all' },
+    { label: '关键', value: 'key' }
+  ]
+  const playerCardFx = ref('')
+  const monsterCardFx = ref('')
+  const isScreenShaking = ref(false)
+  const battleTip = ref('准备应战')
+  const damagePopups = ref([])
+
+  const playerHealthPercent = computed(() => {
+    const maxHealth = Math.max(1, Number(player.value.maxHealth || 1))
+    const health = Math.max(0, Number(player.value.health || 0))
+    return Math.min(100, Number(((health / maxHealth) * 100).toFixed(2)))
+  })
+
+  const monsterHealthPercent = computed(() => {
+    const maxHealth = Math.max(1, Number(monster.value.maxHealth || 1))
+    const health = Math.max(0, Number(monster.value.health || 0))
+    return Math.min(100, Number(((health / maxHealth) * 100).toFixed(2)))
+  })
+
+  const monsterPortraitStyle = computed(() => {
+    const name = String(monster.value.name || '')
+    // 简单 hash：让不同怪物有不同色相
+    let hash = 0
+    for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+    const hue = 8 + (hash % 42) // 偏红/金色系
+    return {
+      '--m-hue': `${hue}`
+    }
+  })
+
+  const monsterArchetype = computed(() => {
+    const name = String(monster.value.name || '')
+    if (/龙|蛟|蟒|蛇/.test(name)) return 'serpent'
+    if (/狼|虎|豹|犬|狮/.test(name)) return 'beast'
+    if (/鬼|魂|灵|尸|魔/.test(name)) return 'spirit'
+    return 'fiend'
+  })
+  const battleFxLevel = computed(() => player.value.battleFxLevel || 'high')
+  const enableBattleFx = computed(() => battleFxLevel.value !== 'off')
+  const enableShakeFx = computed(() => battleFxLevel.value === 'high')
+  const filteredTexts = computed(() => {
+    if (logFilter.value === 'all') return texts.value
+    return texts.value.filter(item => isKeyLog(item))
+  })
+
+  const isKeyLog = message => /击败|获得|突破|失败|暴击|回合结束|收服|背包容量|刷新/.test(message)
+
+  const getFightInterval = () => {
+    const zs = player.value.reincarnation * 10
+    const base = zs >= 200 ? 100 : 300 - zs
+    const speedMap = { x1: 1, x2: 2, x4: 4 }
+    const speed = speedMap[fightSpeed.value] || 1
+    return Math.max(45, Math.floor(base / speed))
+  }
 
   // 玩家操作(绑定快捷键)
   const operate = oprName => {
@@ -180,9 +312,10 @@
     if (isEnd.value) return
     isEnd.value = true
     victory.value = false
-    const zs = player.value.reincarnation * 10
-    const time = zs >= 200 ? 100 : 300 - zs
+    isPaused.value = false
+    const time = getFightInterval()
     const timerId = setInterval(() => {
+      if (isPaused.value) return
       fightMonster()
       const element = scrollbar.value?.wrapRef
       const observer = new MutationObserver(() => {
@@ -197,14 +330,39 @@
   }
 
   // 停止攻击
-  const stopFight = () => {
+  const clearFightTimers = () => {
     timerIds.value.forEach(id => {
       clearInterval(id)
     })
-    isEnd.value = true
     timerIds.value = []
+  }
+
+  const stopFight = () => {
+    clearFightTimers()
+    isEnd.value = true
     isFailedRetreat.value = true
     isCaptureFailed.value = true
+    isPaused.value = false
+  }
+
+  const restartFightTimer = () => {
+    if (!timerIds.value.length || isPaused.value) return
+    clearFightTimers()
+    isEnd.value = false
+    startFight()
+  }
+
+  const togglePause = () => {
+    isPaused.value = !isPaused.value
+    battleTip.value = isPaused.value ? '战斗已暂停' : '战斗继续'
+  }
+
+  const quickSettleRound = () => {
+    if (isEnd.value || player.value.health <= 0) return
+    const prevFx = player.value.battleFxLevel
+    player.value.battleFxLevel = 'off'
+    fightMonster()
+    player.value.battleFxLevel = prevFx
   }
 
   // 攻击怪物
@@ -246,6 +404,8 @@
     if (isMHit) player.value.health -= monsterHarm
     // 玩家没有闪避
     if (isPHit) monster.value.health -= playerHarm
+    triggerCombatFx('player', { isHit: isPHit, damage: playerHarm, isCritical })
+    triggerCombatFx('monster', { isHit: isMHit, damage: monsterHarm, isCritical: isMCritical })
     player.value.health = Math.max(0, player.value.health)
     monster.value.health = Math.max(0, monster.value.health)
     if (guashaRounds.value > 1) {
@@ -267,6 +427,7 @@
         stopFight()
       } else {
         // 玩家
+        battleTip.value = isPHit ? `你命中 ${monster.value.name}` : `${monster.value.name} 闪避了你的攻击`
         texts.value.push(
           !isPHit
             ? `你攻击了${monster.value.name}，对方闪避了你的攻击，你未造成伤害，剩余${monster.value.health}气血。`
@@ -275,6 +436,7 @@
               }气血。`
         )
         // 野怪
+        if (isMHit) battleTip.value = `${monster.value.name} 对你造成了伤害`
         texts.value.push(
           !isMHit
             ? `${monster.value.name}攻击了你，你闪避了对方的攻击，对方未造成伤害。`
@@ -283,6 +445,7 @@
       }
     } else {
       guashaRounds.value = 10
+      battleTip.value = '战斗结束'
       texts.value.push(`回合结束, 你未战胜${monster.value.name}你输了。`)
       stopFight()
     }
@@ -293,12 +456,55 @@
     guashaRounds.value--
     if (equip.getRandomInt(0, 1)) {
       isFailedRetreat.value = true
+      battleTip.value = '撤退失败'
       texts.value.push('撤退失败，继续战斗。')
     } else {
       guashaRounds.value = 10
       router.push('/map')
       gameNotifys({ title: '提示', message: '你选择了撤退。' })
     }
+  }
+
+  const resetCardFx = side => {
+    if (side === 'player') playerCardFx.value = ''
+    else monsterCardFx.value = ''
+  }
+
+  const pushDamagePopup = (side, result) => {
+    const id = Date.now() + Math.random()
+    damagePopups.value.push({
+      id,
+      side,
+      text: result.isHit ? `-${Math.floor(result.damage)}` : '闪避',
+      critical: !!result.isCritical,
+      dodge: !result.isHit
+    })
+    window.setTimeout(() => {
+      damagePopups.value = damagePopups.value.filter(item => item.id !== id)
+    }, 760)
+  }
+
+  const triggerCombatFx = (attacker, result) => {
+    if (!enableBattleFx.value) return
+    const attackerFx = result.isHit ? 'card-attack' : 'card-attack-miss'
+    const defenderFx = result.isHit ? 'card-hit' : 'card-dodge'
+    if (attacker === 'player') {
+      playerCardFx.value = attackerFx
+      monsterCardFx.value = defenderFx
+      pushDamagePopup('right', result)
+    } else {
+      monsterCardFx.value = attackerFx
+      playerCardFx.value = defenderFx
+      pushDamagePopup('left', result)
+    }
+    if (result.isCritical && enableShakeFx.value) {
+      isScreenShaking.value = true
+      window.setTimeout(() => {
+        isScreenShaking.value = false
+      }, 260)
+    }
+    window.setTimeout(() => resetCardFx('player'), 240)
+    window.setTimeout(() => resetCardFx('monster'), 240)
   }
 
   // 发现道具
@@ -508,15 +714,450 @@
 
   onMounted(() => {
     if (monster.value.name) loading.value = false
+    // 兼容旧存档或旧版本地图事件：缺少 maxHealth 时用当前 health 回填
+    if (!monster.value.maxHealth) {
+      monster.value.maxHealth = Math.max(1, Number(monster.value.health || 1))
+    }
+    battleTip.value = monster.value.name ? `遭遇 ${monster.value.name}` : '准备应战'
     // 添加键盘监听
     window.addEventListener('keydown', operate)
   })
+
+  watch(
+    () => fightSpeed.value,
+    () => {
+      restartFightTimer()
+    }
+  )
 </script>
 
 <style scoped>
+  .battle-stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 10px;
+    align-items: center;
+    margin: 10px 0 14px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 78%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 65%, transparent);
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-border-color) 35%, transparent), 0 8px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  .battle-stage::before {
+    content: '';
+    position: absolute;
+    inset: -30% -20%;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 30%, rgba(103, 145, 126, 0.15), transparent 48%),
+      radial-gradient(circle at 80% 66%, rgba(117, 136, 183, 0.12), transparent 46%);
+    z-index: 0;
+  }
+
+  .combat-card {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 56%, transparent);
+    padding: 8px;
+    background: color-mix(in srgb, var(--el-bg-color) 90%, transparent);
+    transition: transform 0.2s ease, opacity 0.2s ease, filter 0.2s ease;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+    position: relative;
+    z-index: 1;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+
+  .card-name {
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: 0.3px;
+  }
+
+  .monster-portrait {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.16);
+    position: relative;
+    overflow: hidden;
+    flex: 0 0 auto;
+    background:
+      radial-gradient(circle at 30% 30%, hsla(var(--m-hue), 85%, 72%, 0.9), transparent 55%),
+      radial-gradient(circle at 75% 70%, hsla(calc(var(--m-hue) + 18), 85%, 62%, 0.55), transparent 52%),
+      radial-gradient(circle at 50% 92%, rgba(0, 0, 0, 0.18), transparent 52%);
+  }
+
+  .monster-portrait::before {
+    content: '';
+    position: absolute;
+    inset: -30%;
+    background: conic-gradient(
+      from 90deg,
+      transparent,
+      hsla(var(--m-hue), 85%, 68%, 0.55),
+      transparent 55%,
+      hsla(calc(var(--m-hue) + 18), 85%, 62%, 0.35),
+      transparent
+    );
+    filter: blur(1px);
+    opacity: 0.7;
+    animation: portraitSpin 3.4s linear infinite;
+  }
+
+  .monster-portrait::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: radial-gradient(circle at 40% 30%, rgba(255, 255, 255, 0.45), transparent 55%);
+    mix-blend-mode: overlay;
+    animation: portraitBreath 2.6s ease-in-out infinite;
+  }
+
+  .monster-body-wrap {
+    position: relative;
+    margin: 4px 0 8px;
+    padding: 8px 0;
+    border-radius: 12px;
+    border: 1px dashed color-mix(in srgb, var(--el-border-color) 55%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 72%, transparent);
+    overflow: hidden;
+  }
+
+  .monster-body {
+    --body-size: 56px;
+    width: var(--body-size);
+    height: calc(var(--body-size) * 1.15);
+    margin: 0 auto;
+    position: relative;
+    animation: bodyIdle 2.4s ease-in-out infinite;
+  }
+
+  .monster-core {
+    position: absolute;
+    inset: 10px 8px 12px;
+    border-radius: 40% 45% 42% 48%;
+    background:
+      radial-gradient(circle at 30% 28%, rgba(255, 255, 255, 0.88), transparent 52%),
+      radial-gradient(circle at 76% 72%, hsla(calc(var(--m-hue) + 12), 82%, 62%, 0.5), transparent 54%),
+      radial-gradient(circle at 50% 88%, rgba(0, 0, 0, 0.2), transparent 56%),
+      hsla(var(--m-hue), 78%, 62%, 0.95);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2);
+  }
+
+  .monster-core::before,
+  .monster-core::after {
+    content: '';
+    position: absolute;
+    top: 18%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #1f1212;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+  }
+
+  .monster-core::before {
+    left: 28%;
+  }
+
+  .monster-core::after {
+    right: 28%;
+  }
+
+  .monster-limb {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-radius: 40% 60% 50% 50%;
+    background: hsla(calc(var(--m-hue) + 6), 76%, 54%, 0.9);
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.25);
+  }
+
+  .limb-a {
+    left: -3px;
+    top: 34%;
+    transform: rotate(-26deg);
+  }
+
+  .limb-b {
+    right: -3px;
+    top: 34%;
+    transform: rotate(26deg);
+  }
+
+  .limb-c {
+    left: 50%;
+    bottom: -2px;
+    transform: translateX(-50%) rotate(90deg);
+    width: 20px;
+    height: 12px;
+  }
+
+  .monster-body--beast .monster-core {
+    border-radius: 42% 42% 36% 36%;
+  }
+
+  .monster-body--beast .limb-a,
+  .monster-body--beast .limb-b {
+    width: 14px;
+    height: 24px;
+    border-radius: 50%;
+    top: 44%;
+  }
+
+  .monster-body--serpent .monster-core {
+    inset: 6px 16px 8px;
+    border-radius: 48% 48% 40% 40%;
+  }
+
+  .monster-body--serpent .limb-a,
+  .monster-body--serpent .limb-b {
+    display: none;
+  }
+
+  .monster-body--serpent .limb-c {
+    width: 36px;
+    height: 18px;
+    border-radius: 60% 40% 60% 40%;
+    bottom: 0;
+    transform: translateX(-50%) rotate(22deg);
+  }
+
+  .monster-body--spirit .monster-core {
+    border-radius: 50% 50% 36% 36%;
+    filter: saturate(0.85) brightness(1.05);
+  }
+
+  .monster-body--spirit .monster-limb {
+    opacity: 0.6;
+    filter: blur(0.4px);
+  }
+
+  .monster-body--fiend .monster-core {
+    border-radius: 38% 46% 44% 44%;
+  }
+
+  @keyframes bodyIdle {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+
+  @keyframes portraitSpin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes portraitBreath {
+    0%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.75;
+    }
+    50% {
+      transform: translateY(-2px);
+      opacity: 0.95;
+    }
+  }
+
+  .card-hp {
+    margin-top: 4px;
+    font-size: 12px;
+    opacity: 0.9;
+  }
+
+  .battle-center .vs {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    background: linear-gradient(180deg, #f7e7b2, #d3a65f);
+    -webkit-background-clip: text;
+    color: transparent;
+  }
+
+  .battle-tip {
+    font-size: 12px;
+    color: var(--el-color-info);
+    margin-top: 4px;
+  }
+
+  .player-side.card-attack {
+    animation: attackLeft 0.24s ease;
+  }
+
+  .monster-side.card-attack {
+    animation: attackRight 0.24s ease;
+  }
+
+  .player-side.card-attack-miss {
+    animation: attackLeftMiss 0.24s ease;
+  }
+
+  .monster-side.card-attack-miss {
+    animation: attackRightMiss 0.24s ease;
+  }
+
+  .card-hit {
+    animation: cardHit 0.24s ease;
+  }
+
+  .card-dodge {
+    animation: cardDodge 0.26s ease;
+  }
+
+  .damage-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .damage-popup {
+    position: absolute;
+    top: 46%;
+    font-size: 20px;
+    font-weight: 700;
+    color: #ff5f56;
+    text-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+  }
+
+  .damage-popup.left {
+    left: 22%;
+  }
+
+  .damage-popup.right {
+    right: 22%;
+  }
+
+  .damage-popup.critical {
+    color: #ffd44f;
+    font-size: 24px;
+  }
+
+  .damage-popup.dodge {
+    color: var(--el-color-info);
+    font-size: 15px;
+  }
+
+  .damage-float-enter-active,
+  .damage-float-leave-active {
+    transition: all 0.7s ease;
+  }
+
+  .damage-float-enter-from,
+  .damage-float-leave-to {
+    opacity: 0;
+    transform: translateY(0) scale(0.85);
+  }
+
+  .damage-float-enter-to,
+  .damage-float-leave-from {
+    opacity: 1;
+    transform: translateY(-36px) scale(1.08);
+  }
+
+  .screen-shake {
+    animation: screenShake 0.26s linear;
+  }
+
   .actions .action {
     width: calc(33.333% - 10px);
     margin: 5px;
+  }
+
+  .combat-controls {
+    margin-top: 10px;
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .control-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .combat-hud {
+    margin-top: 8px;
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .combat-hud span {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+  }
+
+  .storyText {
+    margin-top: 10px;
+  }
+
+  .storyText-box {
+    border-radius: 12px;
+    padding: 10px 10px 10px 0;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+  }
+
+  .storyText-box :deep(.el-scrollbar__view) {
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .storyText-box :deep(.el-scrollbar__view p) {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--el-text-color-regular);
+  }
+
+  .storyText-box :deep(.el-scrollbar__view p.fighting) {
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    background: color-mix(in srgb, var(--el-color-warning-light-9) 70%, transparent);
+    border-color: color-mix(in srgb, var(--el-color-warning-light-5) 45%, transparent);
+  }
+
+  .actions :deep(.el-button),
+  .combat-controls :deep(.el-button) {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--el-fill-color-light) 92%, #fff 8%), color-mix(in srgb, var(--el-fill-color) 94%, #fff 6%));
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   }
 
   .shortcutKeys {
@@ -532,8 +1173,110 @@
   }
 
   @media only screen and (max-width: 768px) {
+    .battle-stage {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    .battle-center {
+      order: -1;
+    }
+
     .shortcutKeys {
       display: none;
+    }
+  }
+
+  @keyframes attackLeft {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(14px);
+    }
+  }
+
+  @keyframes attackRight {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(-14px);
+    }
+  }
+
+  @keyframes attackLeftMiss {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(10px);
+      filter: brightness(1.08);
+    }
+  }
+
+  @keyframes attackRightMiss {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(-10px);
+      filter: brightness(1.08);
+    }
+  }
+
+  @keyframes cardHit {
+    0% {
+      transform: translateX(0);
+    }
+    35% {
+      transform: translateX(-4px);
+      filter: brightness(1.16);
+    }
+    65% {
+      transform: translateX(4px);
+      filter: brightness(0.92);
+    }
+    100% {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes cardDodge {
+    0% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    45% {
+      opacity: 0.48;
+      transform: translateY(-4px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes screenShake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    20% {
+      transform: translateX(-4px);
+    }
+    40% {
+      transform: translateX(4px);
+    }
+    60% {
+      transform: translateX(-3px);
+    }
+    80% {
+      transform: translateX(3px);
     }
   }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="endless-tower">
-    <div class="battle-info">
-      <div class="player-info">
+    <div class="battle-info battle-stage" :class="{ 'screen-shake': isScreenShaking }">
+      <div class="combat-card player-info" :class="playerCardFx">
         <tag class="name" type="primary" @click="openInfo('player')">
           {{ player.name }}
         </tag>
@@ -14,7 +14,7 @@
         />
       </div>
       <div class="vs">VS</div>
-      <div class="monster-info" v-if="monster">
+      <div class="combat-card monster-info" :class="monsterCardFx" v-if="monster">
         <tag class="name" type="danger" @click="openInfo('monster')">{{ monster.name }}</tag>
         <el-progress
           :percentage="monsterProgress"
@@ -24,11 +24,38 @@
           text-inside
         />
       </div>
+      <transition-group name="damage-float" tag="div" class="damage-layer">
+        <span
+          v-for="item in damagePopups"
+          :key="item.id"
+          class="damage-popup"
+          :class="[item.side, { critical: item.critical, dodge: item.dodge }]"
+        >
+          {{ item.text }}
+        </span>
+      </transition-group>
     </div>
     <div class="actions">
       <el-button v-for="(item, index) in buttonData" :key="index" @click="item.click" :disabled="item.disabled">
         {{ item.text }}
       </el-button>
+    </div>
+    <div class="combat-controls">
+      <div class="control-item">
+        <span>日志显示</span>
+        <el-segmented v-model="logFilter" :options="logFilterOptions" size="small" />
+      </div>
+      <div class="control-item">
+        <el-button size="small" @click="quickSettleRound" :disabled="isSweeping || isAutoFighting || !monster || player.health <= 0">
+          快速结算1回合
+        </el-button>
+      </div>
+    </div>
+    <div class="combat-hud">
+      <span>层数: {{ currentFloor }}</span>
+      <span>血量: {{ playerProgress.toFixed(0) }}%</span>
+      <span>敌方: {{ monsterProgress.toFixed(0) }}%</span>
+      <span>演出: {{ battleFxLevel }}</span>
     </div>
     <div class="sweep-info">
       <el-row>
@@ -43,7 +70,7 @@
       </el-row>
     </div>
     <el-scrollbar class="battle-log" height="300px" ref="scrollbar" always>
-      <p v-for="(log, index) in battleLogs" :key="index" v-html="log" />
+      <p v-for="(log, index) in filteredBattleLogs" :key="index" v-html="log" />
     </el-scrollbar>
   </div>
 </template>
@@ -102,6 +129,10 @@
   // 扫荡战斗时间间隔
   const sweepFightInterval = ref(null)
   const scrollbar = ref(null)
+  const playerCardFx = ref('')
+  const monsterCardFx = ref('')
+  const isScreenShaking = ref(false)
+  const damagePopups = ref([])
 
   // 扫荡相关信息
   const sweepData = computed(() => {
@@ -144,6 +175,20 @@
   const monsterProgress = computed(() => {
     return (monster.value.health / monster.value.maxHealth) * 100
   })
+  const battleFxLevel = computed(() => player.value.battleFxLevel || 'high')
+  const enableBattleFx = computed(() => battleFxLevel.value !== 'off')
+  const enableShakeFx = computed(() => battleFxLevel.value === 'high')
+  const logFilter = ref('all')
+  const logFilterOptions = [
+    { label: '全部', value: 'all' },
+    { label: '关键', value: 'key' }
+  ]
+  const filteredBattleLogs = computed(() => {
+    if (logFilter.value === 'all') return battleLogs.value
+    return battleLogs.value.filter(item => isKeyLog(item))
+  })
+
+  const isKeyLog = message => /击败|获得|挑战结束|暴击|恭喜|通过第|丢弃|回家/.test(message)
 
   // 监听battleLogs变化
   watch(
@@ -253,6 +298,7 @@
     }
     // 玩家攻击怪物
     const playerAttackResult = combatSystem.executeCombatRound(player.value, monster.value)
+    triggerCombatFx('player', playerAttackResult)
     generateCombatLog(player.value.name, monster.value.name, playerAttackResult)
     // 检查怪物是否被击败
     if (monster.value.health <= 0) {
@@ -261,11 +307,20 @@
     }
     // 怪物攻击玩家
     const monsterAttackResult = combatSystem.executeCombatRound(monster.value, player.value)
+    triggerCombatFx('monster', monsterAttackResult)
     generateCombatLog(monster.value.name, player.value.name, monsterAttackResult)
     // 玩家是否被击败
     if (player.value.health <= 0) {
       handlePlayerDefeat()
     }
+  }
+
+  const quickSettleRound = () => {
+    if (isSweeping.value || isAutoFighting.value || !monster.value || player.value.health <= 0) return
+    const prevFx = player.value.battleFxLevel
+    player.value.battleFxLevel = 'off'
+    fight()
+    player.value.battleFxLevel = prevFx
   }
 
   const generateCombatLog = (attackerName, defenderName, result) => {
@@ -277,6 +332,52 @@
       logMessage += `，${defenderName}剩余${result.remainingHealth}气血。`
       battleLogs.value.push(logMessage)
     }
+  }
+
+  const resetCardFx = side => {
+    if (side === 'player') {
+      playerCardFx.value = ''
+      return
+    }
+    monsterCardFx.value = ''
+  }
+
+  const pushDamagePopup = (side, result) => {
+    const id = Date.now() + Math.random()
+    damagePopups.value.push({
+      id,
+      side,
+      text: result.isHit ? `-${Math.floor(result.damage)}` : '闪避',
+      critical: !!result.isCritical,
+      dodge: !result.isHit
+    })
+    window.setTimeout(() => {
+      damagePopups.value = damagePopups.value.filter(item => item.id !== id)
+    }, 760)
+  }
+
+  const triggerCombatFx = (attacker, result) => {
+    if (!enableBattleFx.value) return
+    const attackerFx = result.isHit ? 'card-attack' : 'card-attack-miss'
+    const defender = attacker === 'player' ? 'monster' : 'player'
+    const defenderFx = result.isHit ? 'card-hit' : 'card-dodge'
+    if (attacker === 'player') {
+      playerCardFx.value = attackerFx
+      monsterCardFx.value = defenderFx
+      pushDamagePopup('right', result)
+    } else {
+      monsterCardFx.value = attackerFx
+      playerCardFx.value = defenderFx
+      pushDamagePopup('left', result)
+    }
+    if (result.isCritical && enableShakeFx.value) {
+      isScreenShaking.value = true
+      window.setTimeout(() => {
+        isScreenShaking.value = false
+      }, 260)
+    }
+    window.setTimeout(() => resetCardFx('player'), 260)
+    window.setTimeout(() => resetCardFx('monster'), 260)
   }
 
   // 处理怪物被击败的情况
@@ -503,6 +604,39 @@
 </script>
 
 <style scoped>
+  .battle-stage {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    padding: 14px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 80%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el-border-color) 35%, transparent), 0 8px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  .battle-stage::before {
+    content: '';
+    position: absolute;
+    inset: -30% -20%;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 30%, rgba(92, 132, 184, 0.14), transparent 48%),
+      radial-gradient(circle at 80% 66%, rgba(114, 167, 142, 0.12), transparent 46%);
+    z-index: 0;
+  }
+
+  .combat-card {
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    border-radius: 10px;
+    padding: 10px;
+    background: color-mix(in srgb, var(--el-bg-color) 90%, transparent);
+    transition: transform 0.2s ease, filter 0.2s ease, opacity 0.2s ease;
+    will-change: transform, filter, opacity;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+    position: relative;
+    z-index: 1;
+  }
+
   .battle-info {
     display: flex;
     justify-content: space-between;
@@ -519,10 +653,90 @@
     margin-bottom: 10px;
   }
 
+  .player-info.card-attack {
+    animation: attackLeft 0.24s ease;
+  }
+
+  .monster-info.card-attack {
+    animation: attackRight 0.24s ease;
+  }
+
+  .player-info.card-attack-miss {
+    animation: attackLeftMiss 0.24s ease;
+  }
+
+  .monster-info.card-attack-miss {
+    animation: attackRightMiss 0.24s ease;
+  }
+
+  .card-hit {
+    animation: cardHit 0.24s ease;
+  }
+
+  .card-dodge {
+    animation: cardDodge 0.26s ease;
+  }
+
+  .damage-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .damage-popup {
+    position: absolute;
+    top: 46%;
+    font-weight: 700;
+    font-size: 20px;
+    color: #ff5f56;
+    text-shadow: 0 3px 12px rgba(0, 0, 0, 0.24);
+  }
+
+  .damage-popup.left {
+    left: 24%;
+  }
+
+  .damage-popup.right {
+    right: 24%;
+  }
+
+  .damage-popup.critical {
+    color: #ffd44f;
+    font-size: 24px;
+  }
+
+  .damage-popup.dodge {
+    color: var(--el-color-info);
+    font-size: 16px;
+  }
+
+  .damage-float-enter-active,
+  .damage-float-leave-active {
+    transition: all 0.7s ease;
+  }
+
+  .damage-float-enter-from,
+  .damage-float-leave-to {
+    opacity: 0;
+    transform: translateY(0) scale(0.85);
+  }
+
+  .damage-float-enter-to,
+  .damage-float-leave-from {
+    opacity: 1;
+    transform: translateY(-42px) scale(1.08);
+  }
+
+  .screen-shake {
+    animation: screenShake 0.26s linear;
+  }
+
   .vs {
     font-size: 24px;
     font-weight: bold;
-    color: var(--el-color-info);
+    background: linear-gradient(180deg, #d5e9ff, #7fa6e3);
+    -webkit-background-clip: text;
+    color: transparent;
   }
 
   .actions {
@@ -534,6 +748,48 @@
   .actions .el-button {
     flex: 1;
     margin: 0 5px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--el-fill-color-light) 92%, #fff 8%), color-mix(in srgb, var(--el-fill-color) 94%, #fff 6%));
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .combat-controls {
+    margin: 10px 0 2px;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .control-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .combat-hud {
+    margin: 8px 0 14px;
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--el-color-info);
+  }
+
+  .combat-controls :deep(.el-button) {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color-dark) 58%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--el-fill-color-light) 92%, #fff 8%), color-mix(in srgb, var(--el-fill-color) 94%, #fff 6%));
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .combat-hud span {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
   }
 
   .sweep-info {
@@ -546,15 +802,122 @@
   }
 
   .battle-log {
-    border: 1px solid #ddd;
-    padding: 10px;
-    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 70%, transparent);
+    padding: 8px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--el-bg-color) 92%, transparent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
   }
 
   .battle-log p {
-    margin: 5px 0;
-    font-size: 14px;
-    color: var(--el-color-info);
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--el-border-color) 65%, transparent);
+    background: color-mix(in srgb, var(--el-fill-color-light) 78%, transparent);
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--el-text-color-regular);
+  }
+
+  .battle-log :deep(.el-scrollbar__view) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px;
+  }
+
+  @keyframes attackLeft {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(18px);
+    }
+  }
+
+  @keyframes attackRight {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(-18px);
+    }
+  }
+
+  @keyframes attackLeftMiss {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(14px);
+      filter: brightness(1.08);
+    }
+  }
+
+  @keyframes attackRightMiss {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    45% {
+      transform: translateX(-14px);
+      filter: brightness(1.08);
+    }
+  }
+
+  @keyframes cardHit {
+    0% {
+      transform: translateX(0);
+    }
+    35% {
+      transform: translateX(-4px);
+      filter: brightness(1.18);
+    }
+    65% {
+      transform: translateX(4px);
+      filter: brightness(0.92);
+    }
+    100% {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes cardDodge {
+    0% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    45% {
+      opacity: 0.45;
+      transform: translateY(-5px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes screenShake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    20% {
+      transform: translateX(-4px);
+    }
+    40% {
+      transform: translateX(4px);
+    }
+    60% {
+      transform: translateX(-3px);
+    }
+    80% {
+      transform: translateX(3px);
+    }
   }
 
   @media (max-width: 768px) {

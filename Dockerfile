@@ -11,6 +11,6 @@ WORKDIR /app
 COPY --from=build /app/dist /app
 RUN npm install -g http-server
 
-EXPOSE 8080
+EXPOSE 7789
 
-CMD ["http-server", "/app", "-p", "8080"]
+CMD ["http-server", "/app", "-p", "7789"]

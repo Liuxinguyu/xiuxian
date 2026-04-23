@@ -663,12 +663,15 @@
       let level = player.value.level == 0 ? 1 : player.value.level
       // 怪物难度根据玩家最高境界 + 转生次数
       const monsterLv = level * player.value.reincarnation + level
+      const monsterHealth = monster.monster_Health(monsterLv)
       // 添加怪物数据
       store.monster = {
         // 名称
         name: monster.monster_Names(monsterLv),
         // 气血
-        health: monster.monster_Health(monsterLv),
+        health: monsterHealth,
+        // 最大气血（用于战斗血条）
+        maxHealth: monsterHealth,
         // 攻击
         attack: monster.monster_Attack(monsterLv),
         // 防御
